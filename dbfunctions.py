@@ -1,14 +1,14 @@
 import sqlite3
 
 ############### PRIVATE GLOBAL VARIABLES ###############
-_tables = ["entrylinks",
-           "entries",
-           "fementries",
-           "mascentries",
-           "anyentries",
-           "coupleentries",
-           "otherentries",
-           "othersiteentries"]
+_tables = ["EntryLinks",
+           "Entries",
+           "FemEntries",
+           "MascEntries",
+           "AnyEntries",
+           "CoupleEntries",
+           "OtherEntries",
+           "OtherSiteEntries"]
 
 _catToTableDict = {"f": "FemEntries",
                    "m": "MascEntries",
@@ -33,7 +33,7 @@ except sqlite3.Error as error:
 # run on that assumption.
 # if the fix flag is True, this only inserts into Entries
 # CAREFUL TO KEEP IT FALSE FOR NORMAL OPERATIONS! 
-def InsertIDEntry(fix:bool, id, site, name, category, s=None, l=None, g=None):
+def InsertIDEntry(id, site, name, category, s=None, l=None, g=None, fixingEnC:bool=False, fixingCnE:bool=False):
     try:
         link = ""
         if site.upper() == "P":
@@ -49,11 +49,15 @@ def InsertIDEntry(fix:bool, id, site, name, category, s=None, l=None, g=None):
         entriesQuery = "INSERT INTO Entries VALUES(?, ?, ?)"
         entriesVals = (id, site, name)
 
-        cursor.execute(entryLinkQuery, entryLinkVals)
-        cursor.execute(entriesQuery, entriesVals)
+        # add to Entries if you're not dealing with tuples
+        # in the Entries table that aren't in category tables 
+        if not fixingEnC:
+            cursor.execute(entryLinkQuery, entryLinkVals)
+            cursor.execute(entriesQuery, entriesVals)
 
-        # add to category tables if fix is False
-        if not fix:
+        # add to category tables if you're not dealing with tuples
+        # in the category tables that aren't in Entries
+        if not fixingCnE:
             if category.lower() == "c":
                 InsertCoupleEntry(id, site, s, l, g)
             elif category.lower() in _catToTableDict:
@@ -139,48 +143,60 @@ def DeleteNonIdEntry(name):
 
 def DeleteCategoryEntry(id, site, table):
     try:
-        delCatEntriesQuery = "DELETE FROM ? WHERE id = ? AND site = ?"
-        delCatEntriesVals = (table, id, site)    
+        delCatEntriesQuery = f"DELETE FROM {table} WHERE id = ? AND site = ?"
+        delCatEntriesVals = (id, site)
+        if table not in _catToTableDict.values():
+            raise sqlite3.Error
         cursor.execute(delCatEntriesQuery, delCatEntriesVals)
         con.commit()
-    except sqlite3.Error:
+    except sqlite3.Error as error:
         con.rollback()
-        print(f"Failed to delete entry from {table}")
+        print(f"Failed to delete entry from {table}: {error}")
 
 
 ############### VIEWER FUNCTIONS ###############
-def ViewTable(table):
+def ViewTable(table, limit=None):
     try:
-        if table.lower() not in _tables:
-            raise ValueError(f"Table {table} doesn't exist.")
+        if table.lower() == "othersiteentries":
+            viewTableQuery = f"SELECT * FROM {table} ORDER BY name"
+        else: # table has entries with ids, the rest of the database
+            viewTableQuery = f"SELECT * FROM {table} ORDER BY id, site"
+
+        if limit is not None:
+            viewTableQuery += " LIMIT ?"
+            ret = cursor.execute(viewTableQuery, (limit,))
+        else: # no limit added, return full table
+            ret = cursor.execute(viewTableQuery)
         
-        viewTableQuery = "SELECT * FROM ? ORDER BY id, site"
-        res = cursor.execute(viewTableQuery, table)
-        res.fetchall()
-    except (sqlite3.Error, ValueError):
-        print("Failed to view table")
+        headers = tuple(map(lambda attr : attr[0], cursor.description))
+        results = ret.fetchall()
+        print(headers)
+        for entry in results:
+            print(entry)
+        print(f"\n({len(results)} rows)")
+    except (sqlite3.Error, ValueError) as error:
+        print(f"Failed to view table {table}: {error}")
 
 def ViewTableWithLimit(table, limit):
     try:
-        viewTableQuery = "SELECT * FROM ? ORDER BY id, site LIMIT ?"
-        viewTableVals = (table, limit)
-        res = cursor.execute(viewTableQuery, viewTableVals)
+        viewTableQuery = f"SELECT * FROM {table} ORDER BY id, site LIMIT ?"
+        res = cursor.execute(viewTableQuery, (limit,))
         res.fetchall()
-    except sqlite3.Error:
-        print("Failed to view table")
+    except sqlite3.Error as error:
+        print(f"Failed to view table: {error}")
 
 def ViewCounts():
     try:
         entryCountsList = {}
-        entryCountsQuery = "SELECT COUNT(*) FROM ?"
         for table in _tables:
+            entryCountsQuery = f"SELECT COUNT(*) FROM {table}"
             count = cursor.execute(entryCountsQuery, table)
             entryCountsList[table] = count.fetchall()
 
         print(entryCountsList)
 
-    except sqlite3.Error:
-        print("Failed to count entries")
+    except sqlite3.Error as error:
+        print(f"Failed to count entries: {error}")
 
 
 ############### DISCREPANCY FUNCTIONS ###############
@@ -257,29 +273,3 @@ def CheckDiscrepancies():
         return toFix
     except sqlite3.Error:
         print("Could not check discrepancies")
-
-# fixes the discrepancies found from consistency checks
-def FixDiscrepancies(inCnE, inEnC):
-    # how to fix discrepancies:
-    # - entrylinks not in entries: add to entries
-    # (also adds to category entries, because that's how insertEntry works...
-    # need to check that the tuple isn't in inCnE before doing that.)
-    # - entrylinks not in categories: add directly to categories
-    pass
-
-# adds tuples present in the Entries table but not the category tables
-# to the appropriate category table.
-def FixEnC(id, site, category, s=None, l=None, g=None):
-    if category.lower() == "c":
-        InsertCoupleEntry(id, site, s, l, g)
-    else:
-        InsertCategoryEntry(id, site, _catToTableDict[category.lower()])
-
-# adds tuples present in the category tables but not the Entries table
-# to the Entries table. 
-def FixCnE(id, site, name, category, s=None, l=None, g=None):
-    # fix is true to not add in category table.
-    if category.lower() == "c":
-        InsertIDEntry(True, id, site, name, category, s, l, g)
-    else:
-        InsertIDEntry(True, id, site, name, category)

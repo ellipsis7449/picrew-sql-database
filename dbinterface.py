@@ -25,13 +25,11 @@ def HasId():
 
 # Asks the user for the entry's ID, then
 # validates and returns the user's response.
-def GetId(inserting=True, fixId=None):
+def GetId(inserting=True):
     while True:
         try:
             id = ""
-            if fixId is not None:
-                id = fixId
-            elif inserting:
+            if inserting:
                 id = input("Enter the ID of the new entry: ").strip()
             else: # deleting
                 id = input("Enter the ID of the entry to delete: ").strip()
@@ -88,19 +86,33 @@ def GetLink():
     link = input("Enter the link for the entry: ").strip()
     return link
 
-def InsertInterface():
+def InsertInterface(idEnC=None, idCnE=None):
+    fixingEnC = idEnC is not None
+    fixingCnE = idCnE is not None
+    
     while True:
         try:
             print("\nCancel by providing an empty response for any prompt.")
 
             # has ID?
-            hasId = HasId()
+            if fixingEnC or fixingCnE: # we only fix entries with IDs
+                hasId = "y"
+            else:
+                hasId = HasId()
             
-            if Canceling(hasId, ""):
-                return None
-            elif hasId.lower() == "y":
+                if Canceling(hasId, ""):
+                    return None
+            
+            if hasId.lower() == "y":
                 # id
-                id = GetId()
+                if fixingEnC:
+                    id = idEnC
+                    print(f"Current id being fixed: {id}")
+                elif fixingCnE:
+                    id = idCnE
+                    print(f"Current id being fixed: {id}")
+                else: # not fixing anything
+                    id = GetId()
                 if Canceling(id, -1):
                     return None
 
@@ -126,11 +138,11 @@ def InsertInterface():
                     # gracefully cancel the entire interaction
                     except TypeError:
                         return None
-                    db.InsertIDEntry(False, id, site, name, category, s, l, g)
-                    return (id, site, name, category, s, l, g)
-
-                db.InsertIDEntry(False, id, site, name, category)
-                return (id, site, name, category)
+                    db.InsertIDEntry(id, site, name, category, s, l, g, idEnC, idCnE)
+                    # return (id, site, name, category, s, l, g)
+                else:
+                    db.InsertIDEntry(id, site, name, category, None, None, None, idEnC, idCnE)
+                    # return (id, site, name, category)
             else: # hasId is N
                 #name
                 name = GetName()
@@ -235,12 +247,20 @@ def ViewInterface():
             print("Invalid option!")
 
     if option.lower() in ["v", "l"]:
-        print("The following tables are available to view:\n")
+        print("The following tables are available to view:")
         for t in db._tables:
-            print(f"- {t}\n")
-        table = input("Enter the table to view (case-insensitive): ").strip()
-        if Canceling(table, ""):
-            return None
+            print(f"- {t}")
+        print()
+
+        while True:
+            try:
+                table = input("Enter the table to view (case-insensitive): ").strip()
+                if Canceling(table, ""):
+                    return None
+                IsInvalid(table.lower(), map(str.lower, db._tables))
+                break
+            except ValueError:
+                print(f"Table {table} doesn't exist.\n")
         
         if option.lower() == "v":
             db.ViewTable(table)
@@ -257,7 +277,7 @@ def ViewInterface():
                 except ValueError:
                     print("Please enter an integer!")
 
-            db.ViewTableWithLimit(table, limit)
+            db.ViewTable(table, limit)
     else: # option is C
         db.ViewCounts()
 
@@ -267,7 +287,7 @@ def DiscrepancyInterface():
         try:
             print("\nDiscrepancy options (case-insensitive):\n" +
                   "- Check for discrepancies (C)\n" +
-                  "- Fix discrepancies (F)\n" +
+                  "- Check and Fix discrepancies (F)\n" +
                   "Cancel by providing an empty response.\n")
             option = input("Enter an option: ").strip()
             if Canceling(option, ""):
@@ -277,18 +297,17 @@ def DiscrepancyInterface():
         except ValueError:
             print("Invalid option!")
 
-    inCnE, inEnC = db.CheckDiscrepancies()
-    if option.lower() == "f":
-        for id in inEnC:
-            pass
-            
-        for id in inCnE:
-            pass
+    if option.lower() == "c":
+        db.CheckDiscrepancies()
+    else: # option is F
+        inCnE, inEnC = db.CheckDiscrepancies()
+        DiscrepancyFixInterface(inCnE, inEnC)
 
-        db.FixDiscrepancies()
-
-def DiscrepancyFixInterface():
-    pass
+def DiscrepancyFixInterface(inCnE, inEnC):
+    for id in inEnC:
+        InsertInterface(id)
+    for id in inCnE:
+        InsertInterface(None, id)
 
 
 def main():  
