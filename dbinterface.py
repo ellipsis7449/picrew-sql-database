@@ -86,16 +86,13 @@ def GetLink():
     link = input("Enter the link for the entry: ").strip()
     return link
 
-def InsertInterface(idEnC=None, idCnE=None):
-    fixingEnC = idEnC is not None
-    fixingCnE = idCnE is not None
-    
+def InsertInterface(fixId=None, issue=None):
     while True:
         try:
             print("\nCancel by providing an empty response for any prompt.")
 
             # has ID?
-            if fixingEnC or fixingCnE: # we only fix entries with IDs
+            if issue is not None: # we only fix entries with IDs
                 hasId = "y"
             else:
                 hasId = HasId()
@@ -105,12 +102,8 @@ def InsertInterface(idEnC=None, idCnE=None):
             
             if hasId.lower() == "y":
                 # id
-                if fixingEnC:
-                    id = idEnC
-                    print(f"Current id being fixed: {id}")
-                elif fixingCnE:
-                    id = idCnE
-                    print(f"Current id being fixed: {id}")
+                if issue is not None:
+                    id = fixId
                 else: # not fixing anything
                     id = GetId()
                 if Canceling(id, -1):
@@ -138,10 +131,10 @@ def InsertInterface(idEnC=None, idCnE=None):
                     # gracefully cancel the entire interaction
                     except TypeError:
                         return None
-                    db.InsertIDEntry(id, site, name, category, s, l, g, idEnC, idCnE)
+                    db.InsertIdEntry(id, site, name, category, s, l, g, issue)
                     # return (id, site, name, category, s, l, g)
                 else:
-                    db.InsertIDEntry(id, site, name, category, None, None, None, idEnC, idCnE)
+                    db.InsertIdEntry(id, site, name, category, None, None, None, issue)
                     # return (id, site, name, category)
             else: # hasId is N
                 #name
@@ -300,15 +293,13 @@ def DiscrepancyInterface():
     if option.lower() == "c":
         db.CheckDiscrepancies()
     else: # option is F
-        inCnE, inEnC = db.CheckDiscrepancies()
-        DiscrepancyFixInterface(inCnE, inEnC)
+        toFix = db.CheckDiscrepancies()
+        DiscrepancyFixInterface(toFix)
 
-def DiscrepancyFixInterface(inCnE, inEnC):
-    for id in inEnC:
-        InsertInterface(id)
-    for id in inCnE:
-        InsertInterface(None, id)
-
+def DiscrepancyFixInterface(toFix):
+    for issue, ids in toFix.items():
+        for id in ids:
+            InsertInterface(id, issue)
 
 def main():  
     print("Welcome to the Picrew Server Database!")

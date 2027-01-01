@@ -33,7 +33,7 @@ except sqlite3.Error as error:
 # run on that assumption.
 # if the fix flag is True, this only inserts into Entries
 # CAREFUL TO KEEP IT FALSE FOR NORMAL OPERATIONS! 
-def InsertIDEntry(id, site, name, category, s=None, l=None, g=None, fixingEnC:bool=False, fixingCnE:bool=False):
+def InsertIdEntry(id, site, name, category, s=None, l=None, g=None, issue=None):
     try:
         link = ""
         if site.upper() == "P":
@@ -43,21 +43,23 @@ def InsertIDEntry(id, site, name, category, s=None, l=None, g=None, fixingEnC:bo
         else: # reject it; this method only allows picrews and meikers.
             raise ValueError("This function only works on Picrews and Meikers!")
 
-        entryLinkQuery = "INSERT INTO EntryLinks VALUES(?, ?, ?)"
-        entryLinkVals = (id, site, link)
-
-        entriesQuery = "INSERT INTO Entries VALUES(?, ?, ?)"
-        entriesVals = (id, site, name)
-
-        # add to Entries if you're not dealing with tuples
-        # in the Entries table that aren't in category tables 
-        if not fixingEnC:
+        # add to EntryLinks if you're not dealing with an issue
+        # where tuples are already in EntryLinks
+        if not issue.startswith("ELn"):
+            entryLinkQuery = "INSERT INTO EntryLinks VALUES(?, ?, ?)"
+            entryLinkVals = (id, site, link)
             cursor.execute(entryLinkQuery, entryLinkVals)
+
+        # add to Entries if you're not dealing with an issue
+        # where tuples are already in Entries
+        if issue != "EnC":
+            entriesQuery = "INSERT INTO Entries VALUES(?, ?, ?)"
+            entriesVals = (id, site, name)
             cursor.execute(entriesQuery, entriesVals)
 
-        # add to category tables if you're not dealing with tuples
-        # in the category tables that aren't in Entries
-        if not fixingCnE:
+        # add to category tables if you're not dealing with an issue
+        # where tuples are already in the category tables
+        if issue != "CnE":
             if category.lower() == "c":
                 InsertCoupleEntry(id, site, s, l, g)
             elif category.lower() in _catToTableDict:
@@ -121,7 +123,7 @@ def DeleteIdEntry(id, site, category):
         cursor.execute(delEntryLinkQuery, delEntryLinkVals)
 
         if category.lower() in _catToTableDict:
-            InsertCategoryEntry(id, site, _catToTableDict[category.lower()])
+            DeleteCategoryEntry(id, site, _catToTableDict[category.lower()])
         else:
             raise ValueError("Invalid input!")
 
@@ -146,7 +148,7 @@ def DeleteCategoryEntry(id, site, table):
         delCatEntriesQuery = f"DELETE FROM {table} WHERE id = ? AND site = ?"
         delCatEntriesVals = (id, site)
         if table not in _catToTableDict.values():
-            raise sqlite3.Error
+            raise sqlite3.Error(f"{table} is not a category table")
         cursor.execute(delCatEntriesQuery, delCatEntriesVals)
         con.commit()
     except sqlite3.Error as error:
@@ -203,7 +205,7 @@ def ViewCounts():
 # checks consistency between EntryLinks and Entries tables.
 # returns a list of ids from EntryLinks that are not present
 # in Entries.
-def ConsistencyELE():
+def ELnE():
     try:
         eleQuery = ("SELECT id FROM EntryLinks " + 
                     "WHERE id NOT IN (SELECT id FROM Entries)")
@@ -213,15 +215,42 @@ def ConsistencyELE():
         for idT in idTs:
             ids.append(idT[0])
 
-        return ids
+        print(f"EntryLinks tuples not in Entries: {ids}")
+        return {"ELnE": ids}
     except sqlite3.Error:
         print("Could not run ELE consistency check")
         return None
 
+def CheckDiscrepancies():
+    # what discrepancies may exist?
+    # - entrylinks not in entries
+    # - entrylinks not in category entries
+    # - entries not in category entries = inEL, no need for separate check
+    # (the opposite is impossible because of PK-FK constraints)
+    # let's return a list of flags for FixDiscrepancies() 
+    try:
+        toFix = {}
+
+        # run the checks
+        eleTuples = ELnE()
+        elcTuples = ELnC()
+        toFix |= eleTuples | elcTuples
+
+        # output check results
+        print(f"EntryLinks tuples not in Entries: {eleTuples}\n" +
+              f"EntryLinks tuples not in category tables: {elcTuples}\n")
+        
+        ecTuples = E_C(eleTuples, elcTuples)
+
+        toFix |= ecTuples
+        return toFix
+    except sqlite3.Error:
+        print("Could not check discrepancies")
+
 # checks consistency between EntryLinks and category entry tables.
 # returns a list of ids from EntryLinks that are not present
 # in any of the category entry tables.
-def ConsistencyELC():
+def ELnC():
     try:
         elcQuery = ("SELECT id FROM EntryLinks WHERE id NOT IN " +
                     "(SELECT id FROM FemEntries) AND id NOT IN" +
@@ -235,41 +264,25 @@ def ConsistencyELC():
         for idT in idTs:
             ids.append(idT[0])
 
-        return ids
+        print(f"EntryLinks tuples not in category tables: {ids}")
+        return {"ELnC": ids}
     except sqlite3.Error:
         print("Could not run ELC consistency check")
         return None
 
-# compares the size of the outputs from ELE and ELC checks.
-# returns an absolute difference. Ideal is 0.
-def DifferenceELEC(eleTuples, elcTuples):
+# checks consistency between Entries and category entry tables.
+# returns a list of ids from Entries that are not present in any
+# of the category entry tables, and another list with the opposite.
+def E_C(eleTuples, elcTuples):
     if len(eleTuples) != len(elcTuples):
         diff = abs(len(eleTuples) - len(elcTuples))
-        inCnE = list(set(eleTuples) - set(elcTuples))
-        inEnC = list(set(elcTuples) - set(eleTuples))
+        CnE = list(set(eleTuples) - set(elcTuples))
+        EnC = list(set(elcTuples) - set(eleTuples))
 
-        print(f"In categories but not Entries: {inCnE}\n" +
-              f"In Entries but not categories: {inEnC}\n" +
-              f"Absolute difference: {diff}\n")
-        return (inCnE, inEnC)
+        print(f"In Entries but not categories: {EnC}\n" +
+                f"In categories but not Entries: {CnE}\n" +
+                f"Absolute difference: {diff}\n")
+        return {"EnC": EnC,
+                "CnE": CnE}
 
-def CheckDiscrepancies():
-    # what discrepancies may exist?
-    # - entrylinks not in entries
-    # - entrylinks not in category entries
-    # - entries not in category entries = inEL, no need for separate check
-    # (the opposite is impossible because of PK-FK constraints)
-    # let's return a list of flags for FixDiscrepancies() 
-    try:
-        # run the checks
-        eleTuples = ConsistencyELE()
-        elcTuples = ConsistencyELC()
 
-        # output check results
-        print(f"EntryLinks tuples not in Entries: {eleTuples}\n" +
-              f"EntryLinks tuples not in category tables: {elcTuples}\n")
-        
-        toFix = DifferenceELEC(eleTuples, elcTuples)
-        return toFix
-    except sqlite3.Error:
-        print("Could not check discrepancies")
