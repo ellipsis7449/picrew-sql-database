@@ -4,9 +4,8 @@ sys.path.append('/Users/aditi/Desktop/Aditi/Projects/PicrewSQLDatabase/')
 
 import dbinterface as dbi
 
-def patchInput():
-    print("patched!")
-    return "t"
+# IMPORTANT: make sure to run tests while in the Testing folder.
+# Otherwise, pytest will not detect this module!
 
 @pytest.fixture(scope="module")
 def interface():
