@@ -1,31 +1,5 @@
 import sqlite3
 
-############### PRIVATE GLOBAL VARIABLES ###############
-# _tables = ["EntryLinks",
-#            "Entries",
-#            "FemEntries",
-#            "MascEntries",
-#            "AnyEntries",
-#            "CoupleEntries",
-#            "OtherEntries",
-#            "OtherSiteEntries"]
-
-# _catToTableDict = {"f": "FemEntries",
-#                    "m": "MascEntries",
-#                    "a": "AnyEntries",
-#                    "c": "CoupleEntries",
-#                    "o": "OtherEntries"}
-
-
-############### FOR TESTING ###############
-# def Testing():
-#     testing = input("Testing? Enter T to enter test mode (case-insensitive): ").strip()
-#     if testing.lower() == "t":
-#         return SetupConnection("test-server.db")
-
-#     return SetupConnection()
-# con, cursor = Testing()
-
 
 ############### DATABASE CONNECTION ###############
 class DBConnection():

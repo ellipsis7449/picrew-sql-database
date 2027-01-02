@@ -137,10 +137,8 @@ class DBInterface():
                         except TypeError:
                             return None
                         self.db.InsertIdEntry(id, site, name, category, s, l, g, issue)
-                        # return (id, site, name, category, s, l, g)
                     else:
                         self.db.InsertIdEntry(id, site, name, category, None, None, None, issue)
-                        # return (id, site, name, category)
                 else: # hasId is N
                     #name
                     name = self.GetName()
